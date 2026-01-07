@@ -1,74 +1,79 @@
 const { pool } = require('../config/database');
 
 class Activity {
-  static async create(activityData) {
-    const { userId, title, description } = activityData;
-    
-    const [result] = await pool.query(
-      'INSERT INTO activities (user_id, title, description) VALUES (?, ?, ?)',
-      [userId, title, description]
-    );
-    
-    return result.insertId;
+  static async create({ userId, title, description }) {
+    try {
+      const query = `
+        INSERT INTO activities (user_id, title, description)
+        VALUES ($1, $2, $3)
+        RETURNING id
+      `;
+      
+      const result = await pool.query(query, [userId, title, description || '']);
+      return result.rows[0].id;
+    } catch (error) {
+      console.error('Error creating activity:', error);
+      throw error;
+    }
   }
 
   static async findByUserId(userId) {
-    const [activities] = await pool.query(
-      'SELECT id, user_id, title, description, created_at, updated_at FROM activities WHERE user_id = ? ORDER BY created_at DESC',
-      [userId]
-    );
-    return activities;
+    try {
+      const query = `
+        SELECT * FROM activities 
+        WHERE user_id = $1 
+        ORDER BY created_at DESC
+      `;
+      
+      const result = await pool.query(query, [userId]);
+      return result.rows;
+    } catch (error) {
+      console.error('Error finding activities:', error);
+      throw error;
+    }
   }
 
   static async findById(id, userId) {
-    const [activities] = await pool.query(
-      'SELECT id, user_id, title, description, created_at, updated_at FROM activities WHERE id = ? AND user_id = ?',
-      [id, userId]
-    );
-    return activities[0] || null;
+    try {
+      const query = 'SELECT * FROM activities WHERE id = $1 AND user_id = $2';
+      const result = await pool.query(query, [id, userId]);
+      return result.rows[0];
+    } catch (error) {
+      console.error('Error finding activity by id:', error);
+      throw error;
+    }
   }
 
   static async delete(id, userId) {
-    const [result] = await pool.query(
-      'DELETE FROM activities WHERE id = ? AND user_id = ?',
-      [id, userId]
-    );
-    return result.affectedRows > 0;
+    try {
+      const query = 'DELETE FROM activities WHERE id = $1 AND user_id = $2 RETURNING id';
+      const result = await pool.query(query, [id, userId]);
+      return result.rowCount > 0;
+    } catch (error) {
+      console.error('Error deleting activity:', error);
+      throw error;
+    }
   }
 
   static async getStatistics(userId) {
-    const [totalResult] = await pool.query(
-      'SELECT COUNT(*) as total FROM activities WHERE user_id = ?',
-      [userId]
-    );
-
-    const [todayResult] = await pool.query(
-      'SELECT COUNT(*) as today FROM activities WHERE user_id = ? AND DATE(created_at) = CURDATE()',
-      [userId]
-    );
-
-    const [weekResult] = await pool.query(
-      'SELECT COUNT(*) as this_week FROM activities WHERE user_id = ? AND YEARWEEK(created_at) = YEARWEEK(NOW())',
-      [userId]
-    );
-
-    const [monthResult] = await pool.query(
-      'SELECT COUNT(*) as this_month FROM activities WHERE user_id = ? AND MONTH(created_at) = MONTH(NOW()) AND YEAR(created_at) = YEAR(NOW())',
-      [userId]
-    );
-
-    const [recentActivity] = await pool.query(
-      'SELECT created_at FROM activities WHERE user_id = ? ORDER BY created_at DESC LIMIT 1',
-      [userId]
-    );
-
-    return {
-      total_activities: totalResult[0].total,
-      activities_today: todayResult[0].today,
-      activities_this_week: weekResult[0].this_week,
-      activities_this_month: monthResult[0].this_month,
-      last_activity_date: recentActivity[0]?.created_at || null
-    };
+    try {
+      const query = `
+        SELECT 
+          COUNT(*)::integer as total_activities,
+          COUNT(CASE WHEN DATE(created_at) = CURRENT_DATE THEN 1 END)::integer as activities_today,
+          COUNT(CASE WHEN created_at >= CURRENT_DATE - INTERVAL '7 days' THEN 1 END)::integer as activities_this_week,
+          COUNT(CASE WHEN created_at >= CURRENT_DATE - INTERVAL '30 days' THEN 1 END)::integer as activities_this_month,
+          MAX(created_at) as last_activity_date
+        FROM activities
+        WHERE user_id = $1
+      `;
+      
+      const result = await pool.query(query, [userId]);
+      return result.rows[0];
+    } catch (error) {
+      console.error('Error getting statistics:', error);
+      throw error;
+    }
   }
 }
 

@@ -1,28 +1,25 @@
-const mysql = require('mysql2/promise');
-require('dotenv').config();
+const { Pool } = require('pg');
 
-const pool = mysql.createPool({
-  host: process.env.DB_HOST || 'localhost',
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'activity_db',
-  port: process.env.DB_PORT || 3306,
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-  enableKeepAlive: true,
-  keepAliveInitialDelay: 0
-});
+let pool;
 
 const testConnection = async () => {
   try {
-    const connection = await pool.getConnection();
-    console.log('✅ Database connected successfully');
-    connection.release();
-  } catch (error) {
-    console.error('❌ Database connection failed:', error.message);
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+    });
+
+    await pool.query('SELECT 1');
+    console.log('✅ Database connection successful!');
+  } catch (err) {
+    console.error('❌ Database connection failed:', err.message);
     process.exit(1);
   }
 };
 
-module.exports = { pool, testConnection };
+const getPool = () => {
+  if (!pool) throw new Error('Database not initialized. Call testConnection() first.');
+  return pool;
+};
+
+module.exports = { testConnection, getPool };
